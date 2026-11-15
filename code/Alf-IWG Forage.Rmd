@@ -1407,6 +1407,7 @@ AFF_CPY
 ```
 In the first year, there was a higher yield of alfalfa in monoculture systems than in the intercrop
 
+
 ## IWG Forage Yield 
 # anova
 ```{r}
@@ -4572,6 +4573,45 @@ plotRFVS +
     size = 2.8
   )
 ```
+# Location: Cropping System :Year 
+```{r}
+emtrends(modNTRFVS, pairwise~YearCode|CROP+P, var="N", infer=TRUE) # slope different by cropP
+emmeans(modNTRFVS, ~N*P*CROP*YearCode, cov.reduce=FALSE) # estimated marginal means
+emmeans(modNTRFVS, ~P*CROP*YearCode, cov.reduce=FALSE) # estimated marginal means
+
+
+#NdYSf$predicted <- predict(modNTCPYS, newdata = NdYSf, re.form = NA)
+RFVSemms <- emmeans(modNTRFVS, ~ P*CROP*YearCode, type = "response") # Obtain estimated marginal means
+emms_df <- as.data.frame(RFVSemms)
+cld_dataRFVS <- cld(RFVSemms, Letters=custom_letters)
+cld_df <-as.data.frame(cld_dataRFVS)
+merged_df <- merge(emms_df, cld_df,by = c("P", "CROP", "YearCode"))
+# custom cld position 
+merged_df <- merged_df %>%
+  left_join(
+    forageSo %>%
+      group_by(P, CROP, YearCode) %>%
+      dplyr::summarise(label_y = max(totRFV, na.rm = TRUE) * 0.9, .groups = "drop"),
+    by = c("P", "CROP", "YearCode")
+  )
+# Custom X-axis labels
+#xlabels <- c("X", "Monoculture Alfalfa", "Monoculture IWG")
+RFVS_CPY <- ggplot(forageSo, aes(x = YearCode, y = totRFV, colour= CROP)) +
+  geom_boxplot(position = position_dodge(width = 0.8)) + # blank
+  geom_text(data = merged_df, aes(x = YearCode, y = label_y, label = .group, colour = CROP, group = CROP),
+            position = position_dodge(width = 0.8), size = 7, show.legend = FALSE)+
+
+  facet_wrap(~P, scales = "free", ncol = 2, labeller = labeller(P = c(KS = "Kansas", MN = "Minnesota", NY = "New York", WI = "Wisconsin"))) +
+  scale_x_discrete(labels=c("X" = "Year 1", "Y" = "Year 2", "Z" = "Year 3"))+
+  scale_colour_manual(values = c(inter = "forestgreen", monoA = "#332288", monoI = "#661100"), labels = c(inter = "Intercrop", monoA = "Monoculture Alfalfa", monoI = "Monoculture IWG")) +
+  labs(x = "Year", y = "RFV Summer")+ #title=""
+  theme(axis.text.y = element_text(size=18),
+        axis.text.x = element_text(size=18),
+        strip.text = element_text(size=22),
+        legend.text = element_text(size=18))
+RFVS_CPY
+# 1500x1200
+```
 
 # RFV Fall
 # anova
@@ -4624,6 +4664,47 @@ RFVF_CPY <- ggplot(forageFo, aes(x = YearCode, y = totRFV, colour= CROP)) +
         legend.text = element_text(size=18))
 RFVF_CPY
 # 1500x1200
+```
+# Response to N
+```{r}
+#EQUATION table JUST N 
+#emtrends_result<-emtrends(modNTRFVF,~ 1, var= "N", infer=TRUE)
+emtrends_result <- emtrends(modNTRFVF, ~ P * YearCode, var = "N", infer = TRUE)
+emtrends_df <- as.data.frame(emtrends_result) #%>%
+  #filter(!(P == "KS" & YearCode == "Z")) # remove level for KS year 3 since it's not in the data  
+  emtrends_df$plvl <-
+    ifelse(emtrends_df$p.value == 0.05, ".",
+    ifelse(emtrends_df$p.value < 0.05  & emtrends_df$p.value >= 0.01, "*",
+    ifelse(emtrends_df$p.value < 0.01  & emtrends_df$p.value >= 0.001, "**",
+    ifelse(emtrends_df$p.value < 0.001, "***", ""))))
+emmeans_results<-emmeans(modNTRFVF, ~ P * YearCode, at=list(N=0))
+emmeans_df <- as.data.frame(emmeans_results) #%>%
+  #filter(!(P == "KS" & YearCode == "Z")) # remove level for KS year 3 since it's not in the data  
+merged_df <- inner_join(emtrends_df, emmeans_df, by = c("P", "YearCode"))%>%
+  select(emmean, N.trend, SE.x, plvl) %>%
+  summarise(
+    emmean = mean(emmean, na.rm = TRUE),
+    N.trend = mean(N.trend, na.rm = TRUE),
+    SE.x = mean(SE.x, na.rm = TRUE),
+    plvl = first(plvl)
+  )
+new_df <- merged_df %>%
+  mutate(equation = sprintf("=%.2f+(%.4fN)", emmean, N.trend),  SE.x = sprintf("%.4f", SE.x),  percent_change = sprintf("%.2f%%", N.trend / emmean * 100))%>%
+  dplyr::select(-emmean, -N.trend)
+new_df
+# N rate across location 
+RFVF_S <- ggplot(forageFo, aes(x = N, y = totRFV)) +
+  geom_point(color='black') + #geom_line(aes(N, exp(predicted)))+ #regression through backtransformed predicted values
+  #use function from new_df calculated above
+  geom_function(data=forageFo, fun=~134.03+(-0.0261*.x),color='black')+
+  labs(x = "N-Rate (Kg/ha)", y = "Total RFV Fall") +  # Label the axes
+scale_x_continuous(breaks = c(0, 40, 80, 120, 160))+ #fix x axis scale
+ # ylim(75, 275) +
+  geom_text(data = new_df, mapping = aes(x = 10, y = 255, label = equation),  size=4)+ # add equation to figure
+  geom_text(data = new_df, mapping = aes(x = 30, y = 255, label = plvl),  size=4)+ # add equation to figure
+  theme(axis.text=element_text(size=14), #change font size of axis text
+        axis.title=element_text(size=18)) #change font size of axis titles
+RFVF_S
 ```
 
 # Alfalfa RFV
@@ -4823,6 +4904,48 @@ ARFVF_plot <- ggplot(forageFn, aes(x = YearCode, y = propRFVA, colour= CROP)) +
 ARFVF_plot
 # 1500x1200
 ```
+# Response to N
+```{r}
+#EQUATION table JUST N 
+#emtrends_result<-emtrends(modARFVF,~ 1, var= "N", infer=TRUE)
+emtrends_result <- emtrends(modARFVF, ~ P * YearCode, var = "N", infer = TRUE)
+emtrends_df <- as.data.frame(emtrends_result) #%>%
+  #filter(!(P == "KS" & YearCode == "Z")) # remove level for KS year 3 since it's not in the data  
+  emtrends_df$plvl <-
+    ifelse(emtrends_df$p.value == 0.05, ".",
+    ifelse(emtrends_df$p.value < 0.05  & emtrends_df$p.value >= 0.01, "*",
+    ifelse(emtrends_df$p.value < 0.01  & emtrends_df$p.value >= 0.001, "**",
+    ifelse(emtrends_df$p.value < 0.001, "***", ""))))
+emmeans_results<-emmeans(modARFVF, ~ P * YearCode, at=list(N=0))
+emmeans_df <- as.data.frame(emmeans_results) #%>%
+  #filter(!(P == "KS" & YearCode == "Z")) # remove level for KS year 3 since it's not in the data  
+merged_df <- inner_join(emtrends_df, emmeans_df, by = c("P", "YearCode"))%>%
+  select(emmean, N.trend, SE.x, plvl) %>%
+  summarise(
+    emmean = mean(emmean, na.rm = TRUE),
+    N.trend = mean(N.trend, na.rm = TRUE),
+    SE.x = mean(SE.x, na.rm = TRUE),
+    plvl = first(plvl)
+  )
+new_df <- merged_df %>%
+  mutate(equation = sprintf("=%.2f+(%.4fN)", emmean, N.trend),  SE.x = sprintf("%.4f", SE.x),  percent_change = sprintf("%.2f%%", N.trend / emmean * 100))%>%
+  dplyr::select(-emmean, -N.trend)
+new_df
+# N rate across location 
+ARFVF_F <- ggplot(forageFn, aes(x = N, y = propRFVA)) +
+  geom_point(color='black') + #geom_line(aes(N, exp(predicted)))+ #regression through backtransformed predicted values
+  #use function from new_df calculated above
+  geom_function(data=forageFn, fun=~131.92+(-0.0664*.x),color='black')+
+  labs(x = "N-Rate (Kg/ha)", y = "Alfalfa RFV Fall") +  # Label the axes
+scale_x_continuous(breaks = c(0, 40, 80, 120, 160))+ #fix x axis scale
+ # ylim(75, 275) +
+  geom_text(data = new_df, mapping = aes(x = 10, y = 280, label = equation),  size=4)+ # add equation to figure
+  geom_text(data = new_df, mapping = aes(x = 30, y = 280, label = plvl),  size=4)+ # add equation to figure
+  theme(axis.text=element_text(size=14), #change font size of axis text
+        axis.title=element_text(size=18)) #change font size of axis titles
+ARFVF_F
+```
+
 
 # IWG RFV
 #anova
@@ -5176,6 +5299,86 @@ plotIRFVS +
     size = 2.8
   )
 ```
+# N: Cropping System: Year
+```{r}
+# N*Crop*Year
+# N slopes
+emtrends_result<-emtrends(modIRFVS,~ CROP*YearCode, var= "N", infer=TRUE)
+  emtrends_df <- as.data.frame(emtrends_result)
+  emtrends_df$plvl <-
+    ifelse(emtrends_df$p.value == 0.05, ".",
+    ifelse(emtrends_df$p.value < 0.05  & emtrends_df$p.value >= 0.01, "*",
+    ifelse(emtrends_df$p.value < 0.01  & emtrends_df$p.value >= 0.001, "**",
+    ifelse(emtrends_df$p.value < 0.001, "***", "")))) # slope different than zero
+# Intercepts at N=0
+emmeans_results<-emmeans(modIRFVS, ~CROP*YearCode, at=list(N=0)) 
+emmeans_df <- as.data.frame(emmeans_results)
+# Merge slopes and intercepts
+merged_df <- emtrends_df %>%
+  inner_join(emmeans_df, by = c("YearCode", "CROP")) %>%
+  select(YearCode, CROP, emmean, N.trend, SE.x, plvl) 
+# Create a new data frame with the calculated column
+new_df <- merged_df %>%
+    mutate(equation = sprintf("=%.2f+(%.4fN)", emmean, N.trend),  SE.x = sprintf("%.4f", SE.x),  percent_change = sprintf("%.2f%%", N.trend / emmean * 100))%>%
+    select(-emmean, -N.trend) 
+sorted_df <- new_df %>%
+  arrange(YearCode, CROP)
+View(sorted_df)
+sorted_df$equation <-
+    ifelse(sorted_df$plvl == "NA", "  ", 
+    ifelse(sorted_df$plvl != "NA", sorted_df$equation))
+sorted_df[is.na(sorted_df)] <- " "
+```
+#figure
+```{r}
+# make equation table with mapping position to appear on figure
+equation_df <- sorted_df %>%
+  mutate(
+    year = case_when(
+      YearCode == "X" ~ "Year 1",
+      YearCode == "Y" ~ "Year 2",
+      YearCode == "Z" ~ "Year 3"),
+    vjust_pos = case_when(
+      YearCode == "X" ~ 1.5,
+      YearCode == "Y" ~ 4.5,
+      YearCode == "Z" ~ 7.5),
+    eq_label = paste(year, ': ',equation, plvl),
+  )
+
+year_colors <- c(
+  "X" = "#7E1700",
+  "Y" = "#023198",
+  "Z" = "#AD7826"
+)
+
+year_labels <- c(
+  "X" = "Year 1",
+  "Y" = "Year 2",
+  "Z" = "Year 3"
+)
+
+
+# interaction plot of EMMs based on a fitted model
+plotIRFVS <- emmip(modIRFVS, YearCode~N | CROP, cov.reduce=FALSE, CIs = TRUE)+ #model predicted vales
+    scale_x_continuous(breaks = c(0, 40, 80, 120, 160), labels = c("0", "40", "80", "120", "160"))+
+    ylim(0, 100)
+plotIRFVS$facet$params$labeller <- ggplot2::labeller(
+  CROP = c(inter = "Intercrop", monoI = "Monoculture IWG", monoA = "Monoculture Alfalfa"),
+  #P = c(KS = "Kansas", MN = "Minnesota", NY = "New York", WI = "Wisconsin")
+  )
+plotIRFVS +
+  scale_colour_manual(
+    values = year_colors,
+    breaks = names(year_colors),
+    labels = year_labels, 
+    name = "Year") +
+  #scale_linetype_manual(values = c("XSummer" = "solid","XFall"   = "dashed","YSummer" = "solid", "YFall" = "dashed", "ZSummer" = "solid", "ZFall"   = "dashed")) +  
+  geom_text(data = equation_df, aes(x = -Inf, y = Inf, label = eq_label, vjust = vjust_pos, colour = YearCode),
+    inherit.aes = FALSE,
+    hjust = -0.05,
+    size = 2.8
+  )
+```
 
 # IWG RFV Fall
 # anova
@@ -5379,6 +5582,34 @@ anova_models <- list(
   "IWG RFV S" = modIRFVS,
   "IWG RFV F" = modIRFVF,
   "Total CP" = modTCP,
+  "Total CP S" = modNTCPS,
+  "Total CP F" = modNTCPF,
+  "Alfalfa CP S" = modACPS,
+  "Alfalfa CP F" = modACPF,
+  "IWG CP S" = modICPS,
+  "IWG CP F" = modICPF
+)
+
+anova_models <- list(
+  "Grain Yield" = modG,
+  "Grain PLER" = modGPLER,
+  "Grain Relative Yield" = modGRY,
+  "Total Forage S" = modTFS,
+  "Total Forage F" = modTFF,
+  "Alfalfa Forage S" = modAFS,
+  "Alfalfa Forage F" = modAFF,
+  "IWG Forage S" = modIFS,
+  "IWG Forage F" = modIFF,
+  "LER S" = modTotLERS,
+  "LER F" = modTotLERF,
+  "Competitive Ratio S" = modCR_S,
+  "Competitive Ratio F" = modCR_F,
+  "Total RFV S" = modNTRFVS,
+  "Total RFV F" = modNTRFVF,
+  "Alfalfa RFV S" = modARFVS,
+  "Alfalfa RFV F" = modARFVF,
+  "IWG RFV S" = modIRFVS,
+  "IWG RFV F" = modIRFVF,
   "Total CP S" = modNTCPS,
   "Total CP F" = modNTCPF,
   "Alfalfa CP S" = modACPS,

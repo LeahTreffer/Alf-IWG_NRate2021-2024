@@ -690,6 +690,47 @@ ggplot(emm_df, aes(CROP, emmean, colour = CROP, group = CROP)) +
   labs(y = "Estimated marginal mean", x = "Crop") +
   theme_bw()
 ```
+# Location: Cropping System: Year
+# Location : Cropping System : Year
+```{r}
+emtrends(modG, pairwise~YearCode|CROP+P, var="N", infer=TRUE) # slope different by cropP
+emmeans(modG, ~N*P*CROP*YearCode, cov.reduce=FALSE) # estimated marginal means
+emmeans(modG, ~P*CROP*YearCode, cov.reduce=FALSE) # estimated marginal means
+
+
+#NdYSf$predicted <- predict(modNTCPYS, newdata = NdYSf, re.form = NA)
+Gemms <- emmeans(modG, ~ P*CROP*YearCode, type = "response") # Obtain estimated marginal means
+emms_df <- as.data.frame(Gemms)
+cld_dataG <- cld(Gemms, Letters=custom_letters)
+cld_df <-as.data.frame(cld_dataG)
+merged_df <- merge(emms_df, cld_df,by = c("P", "CROP", "YearCode"))
+# custom cld position 
+merged_df <- merged_df %>%
+  left_join(
+    grain_data %>%
+      group_by(P, CROP, YearCode) %>%
+      dplyr::summarise(label_y = max(G, na.rm = TRUE) * 0.9, .groups = "drop"),
+    by = c("P", "CROP", "YearCode")
+  )
+# Custom X-axis labels
+#xlabels <- c("X", "Monoculture Alfalfa", "Monoculture IWG")
+G_CPY <- ggplot(grain_data, aes(x = YearCode, y = G, colour= CROP)) +
+  geom_boxplot(position = position_dodge(width = 0.8)) + # blank
+  geom_text(data = merged_df, aes(x = YearCode, y = label_y, label = .group, colour = CROP, group = CROP),
+            position = position_dodge(width = 0.8), size = 7, show.legend = FALSE)+
+
+  facet_wrap(~P, scales = "free", ncol = 2, labeller = labeller(P = c(KS = "Kansas", MN = "Minnesota", NY = "New York", WI = "Wisconsin"))) +
+  scale_x_discrete(labels=c("X" = "Year 1", "Y" = "Year 2", "Z" = "Year 3"))+
+  scale_colour_manual(values = c(inter = "forestgreen", monoA = "#332288", monoI = "#661100"), labels = c(inter = "Intercrop", monoA = "Monoculture Alfalfa", monoI = "Monoculture IWG")) +
+  labs(x = "Year", y = "Grain Yield")+ #title=""
+  theme(axis.text.y = element_text(size=18),
+        axis.text.x = element_text(size=18),
+        strip.text = element_text(size=22),
+        legend.text = element_text(size=18))
+G_CPY
+# 1500x1200
+```
+
 
 
 ## Grain PLER  
